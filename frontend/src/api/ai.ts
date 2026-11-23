@@ -19,8 +19,13 @@ export async function getAiStatus(id: string, signal?: AbortSignal): Promise<AiI
 export const ingestForAi = (id: string, signal?: AbortSignal) =>
   request<AiIngestResult>('ai', `${base(id)}/ingest`, { method: 'POST', signal });
 
-export const askQuestion = (id: string, question: string, signal?: AbortSignal) =>
-  request<ChatAnswer>('ai', `${base(id)}/chat`, { method: 'POST', body: { question }, signal });
+/** previousQuestion is optional and only helps the backend understand short follow-ups. */
+export const askQuestion = (id: string, question: string, previousQuestion: string | null, signal?: AbortSignal) =>
+  request<ChatAnswer>('ai', `${base(id)}/chat`, {
+    method: 'POST',
+    body: previousQuestion ? { question, previousQuestion } : { question },
+    signal,
+  });
 
 /** Runs the local LLM every time it is called: callers should cache the result. */
 export const generateGuide = (id: string, signal?: AbortSignal) =>

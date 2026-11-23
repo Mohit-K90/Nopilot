@@ -1,7 +1,11 @@
 import type { ReactNode } from 'react';
 import { getRepositoryFiles } from '../api/repositories';
+import type { RepoFileMeta } from '../api/types';
+import { ActivityList } from '../components/Activity';
+import { useActivity } from '../hooks/useActivity';
 import { Button, ErrorNotice, InfoNotice, Loading, Panel, StatusLamp, EmptyState } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { Link } from '../router/Router';
 import { formatBytes, formatDate, formatDuration } from '../utils/format';
 import { aiStage, githubStage, type StageView } from '../utils/status';
@@ -24,14 +28,11 @@ function Stage({ index, stage, children }: { index: number; stage: StageView; ch
   );
 }
 
-function Languages({ id }: { id: string }) {
-  const { data, error, loading, reload } = useAsync((signal) => getRepositoryFiles(id, signal), [id]);
-  if (loading) return <Loading text="Reading file metadata" />;
-  if (error || !data) return <ErrorNotice message={error?.message ?? 'No data'} onRetry={reload} title="Could not load file metadata" />;
+function Languages({ files }: { files: RepoFileMeta[] }) {
   const counts = new Map<string, number>();
-  data.files.forEach((f) => counts.set(f.language, (counts.get(f.language) ?? 0) + 1));
+  files.forEach((f) => counts.set(f.language, (counts.get(f.language) ?? 0) + 1));
   const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  const total = data.files.length || 1;
+  const total = files.length || 1;
   return (
     <>
       <div className="langbar" role="img" aria-label="Files by language">
@@ -44,14 +45,31 @@ function Languages({ id }: { id: string }) {
   );
 }
 
+function LargestFiles({ repoId, files }: { repoId: string; files: RepoFileMeta[] }) {
+  const top = [...files].sort((a, b) => b.size - a.size).slice(0, 6);
+  return (
+    <ul className="bigfiles">
+      {top.map((f) => (
+        <li key={f.path}>
+          <Link to={`/repositories/${repoId}/files?path=${encodeURIComponent(f.path)}`}>{f.path}</Link>
+          <span>{formatBytes(f.size)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function OverviewPage() {
   const { repo, ai, aiError, busy, elapsed, actionError, runGithub, runAi } = useRepo();
+  useDocumentTitle(`${repo.owner}/${repo.repoName}`);
   const github = githubStage(repo, busy === 'github');
   const index = aiStage(repo, ai, busy === 'ai');
   const guide = loadGuide(repo.id);
   const base = `/repositories/${repo.id}`;
   const ready = repo.status === 'READY';
   const aiReady = ai?.status === 'READY';
+  const activity = useActivity(repo.id);
+  const files = useAsync(async (signal) => (ready ? getRepositoryFiles(repo.id, signal) : null), [repo.id, ready, repo.ingestedAt]);
 
   return (
     <div className="overview">
@@ -92,19 +110,30 @@ export function OverviewPage() {
         </Panel>
 
         <Panel title="Languages">
-          {ready ? <Languages id={repo.id} /> : <p className="muted" style={{ margin: 0 }}>Available after the repository has been fetched.</p>}
+          {!ready ? <p className="muted" style={{ margin: 0 }}>Available after the repository has been fetched.</p>
+            : files.loading && !files.data ? <Loading text="Reading file metadata" />
+            : files.error || !files.data ? <ErrorNotice message={files.error?.message ?? 'No data'} onRetry={files.reload} title="Could not load file metadata" />
+            : <Languages files={files.data.files} />}
         </Panel>
+
+        {ready && files.data && files.data.files.length > 0 && (
+          <Panel title="Largest files"><LargestFiles repoId={repo.id} files={files.data.files} /></Panel>
+        )}
       </div>
 
       <div className="stack">
         <Panel title="Quick actions">
           <div className="stack" style={{ gap: 8 }}>
-            <Link className={`btn${ready ? '' : ' btn--ghost'}`} to={`${base}/files`} aria-disabled={!ready}>Browse files</Link>
+            {ready
+              ? <Link className="btn" to={`${base}/files`}>Browse files</Link>
+              : <span className="btn" aria-disabled="true" title="Fetch the repository from GitHub first">Browse files</span>}
             <Link className="btn" to={`${base}/assistant`}>Ask the AI assistant</Link>
             <Link className="btn" to={`${base}/guide`}>Open onboarding guide</Link>
           </div>
           {!aiReady && ready && <p className="muted" style={{ margin: '12px 0 0', fontSize: 12 }}>The assistant and guide need the AI index (step 02).</p>}
         </Panel>
+
+        <Panel title="Recent activity"><ActivityList entries={activity} limit={6} showRepo={false} /></Panel>
 
         <Panel title="Architecture summary">
           {guide ? (

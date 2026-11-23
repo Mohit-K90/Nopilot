@@ -42,7 +42,7 @@ export function CodeView({ code, languageLabel, path, hitFrom, hitTo }: {
         })}
       </div>
       {visible.length < lines.length && (
-        <div className="row" style={{ padding: 10, background: 'var(--paper-3)', borderTop: '1px solid var(--ink)' }}>
+        <div className="row" style={{ padding: 10, background: 'var(--paper-3)', borderTop: '1px solid var(--edge)' }}>
           <span className="muted">Showing the first {LINE_CAP} of {lines.length} lines.</span>
           <Button small onClick={() => setShowAll(true)}>Show all lines</Button>
         </div>

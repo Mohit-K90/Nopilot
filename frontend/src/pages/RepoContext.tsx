@@ -4,6 +4,7 @@ import { ApiError, isAbort } from '../api/http';
 import { getRepository, ingestRepository } from '../api/repositories';
 import type { AiIndexStatus, Repository } from '../api/types';
 import { useElapsed } from '../components/ui';
+import { recordActivity } from '../utils/activity';
 import { dropCachedContents } from '../utils/cache';
 
 export type Busy = 'github' | 'ai' | null;
@@ -13,6 +14,8 @@ interface RepoValue {
   /** undefined: unknown (AI service unreachable), null: not indexed yet */
   ai: AiIndexStatus | null | undefined;
   aiError: string | null;
+  /** Set when a background refresh failed after the page had already loaded (status may be stale). */
+  syncError: string | null;
   busy: Busy;
   elapsed: number;
   actionError: string | null;
@@ -30,11 +33,14 @@ export function RepoProvider({ id, autostart, children }: { id: string; autostar
   const [repo, setRepo] = useState<Repository | null>(null);
   const [ai, setAi] = useState<AiIndexStatus | null | undefined>(undefined);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const alive = useRef(true);
+  const repoRef = useRef<Repository | null>(null);
+  repoRef.current = repo;
   const elapsed = useElapsed(busy !== null);
 
   useEffect(() => {
@@ -48,9 +54,11 @@ export function RepoProvider({ id, autostart, children }: { id: string; autostar
       if (!alive.current) return;
       setRepo(next);
       setError(null);
+      setSyncError(null);
     } catch (e) {
       if (!alive.current || isAbort(e)) return;
       setError(e instanceof Error ? e : new Error(String(e)));
+      setSyncError(e instanceof Error ? e.message : String(e));
     }
     try {
       const status = await getAiStatus(id);
@@ -76,6 +84,11 @@ export function RepoProvider({ id, autostart, children }: { id: string; autostar
     return () => window.clearInterval(timer);
   }, [processing, refresh]);
 
+  const log = useCallback((type: 'fetched' | 'fetch_failed' | 'indexed' | 'index_failed', detail: string) => {
+    const current = repoRef.current;
+    recordActivity({ type, repoId: id, repo: current ? `${current.owner}/${current.repoName}` : id, detail: detail.slice(0, 120) });
+  }, [id]);
+
   const run = useCallback(async (kind: 'github' | 'ai') => {
     setActionError(null);
     setBusy(kind);
@@ -84,16 +97,19 @@ export function RepoProvider({ id, autostart, children }: { id: string; autostar
         const updated = await ingestRepository(id);
         dropCachedContents(id);
         if (alive.current) setRepo(updated);
+        log('fetched', `${updated.fileCount ?? 0} files stored`);
       } else {
-        await ingestForAi(id);
+        const result = await ingestForAi(id);
+        log('indexed', `${result.fileCount} files, ${result.chunkCount} chunks`);
       }
     } catch (e) {
+      log(kind === 'github' ? 'fetch_failed' : 'index_failed', message(e));
       if (alive.current) setActionError(message(e));
     } finally {
       if (alive.current) setBusy(null);
       await refresh();
     }
-  }, [id, refresh]);
+  }, [id, refresh, log]);
 
   const runGithub = useCallback(() => run('github'), [run]);
   const runAi = useCallback(() => run('ai'), [run]);
@@ -108,7 +124,7 @@ export function RepoProvider({ id, autostart, children }: { id: string; autostar
   }, [autostart, repo, runGithub]);
 
   const value: RepoValue | null = repo
-    ? { repo, ai, aiError, busy, elapsed, actionError, runGithub, runAi, refresh }
+    ? { repo, ai, aiError, syncError, busy, elapsed, actionError, runGithub, runAi, refresh }
     : null;
 
   return (

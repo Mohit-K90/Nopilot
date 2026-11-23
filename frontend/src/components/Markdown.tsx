@@ -1,6 +1,6 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, memo, useMemo, type ReactNode } from 'react';
 import { Lexer } from 'marked';
-import { highlightToHtml, pickLanguage, splitHtmlLines } from '../utils/highlight';
+import { highlightToHtml, splitHtmlLines } from '../utils/highlight';
 
 /**
  * Renders markdown WITHOUT innerHTML: marked only tokenises, React builds the elements.
@@ -57,8 +57,8 @@ function blocks(tokens: Tok[]): ReactNode {
       case 'paragraph': return <p key={i}>{inline(token.tokens)}</p>;
       case 'text': return <p key={i}>{token.tokens ? inline(token.tokens) : token.text}</p>;
       case 'code': {
-        const language = pickLanguage(undefined, `x.${token.lang ?? ''}`) ?? (token.lang ?? null);
-        const html = splitHtmlLines(highlightToHtml(token.text ?? '', language)).join('\n');
+        // highlight.js knows the usual aliases (java, py, js, ts, sh, yml...); unknown languages render as plain text.
+        const html = splitHtmlLines(highlightToHtml(token.text ?? '', token.lang?.split(/\s+/)[0] || null)).join('\n');
         return <pre key={i}><code dangerouslySetInnerHTML={{ __html: html }} /></pre>;
       }
       case 'blockquote': return <blockquote key={i}>{blocks(token.tokens ?? [])}</blockquote>;
@@ -85,6 +85,8 @@ function blocks(tokens: Tok[]): ReactNode {
   });
 }
 
-export function Markdown({ text }: { text: string }) {
-  return <div className="md">{blocks(lex(text))}</div>;
-}
+/** Memoised: chat transcripts re-render on every keystroke, but a given text only needs lexing once. */
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  const content = useMemo(() => blocks(lex(text)), [text]);
+  return <div className="md">{content}</div>;
+});

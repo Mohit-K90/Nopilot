@@ -81,12 +81,25 @@ export interface ChatSource {
   startLine: number;
   endLine: number;
   score: number;
+  /** true when the answer actually cites this source (absent on older backends). */
+  cited?: boolean;
+}
+
+/** What the AI Service searched and how much code reached the model (absent on older backends). */
+export interface RetrievalInfo {
+  intent: 'OVERVIEW' | 'ENTRY_POINT' | 'GENERAL';
+  vectorHits: number;
+  pathHits: number;
+  keywordHits: number;
+  chunksUsed: number;
+  filesUsed: number;
 }
 
 export interface ChatAnswer {
   repositoryId: string;
   answer: string;
   sources: ChatSource[];
+  retrieval?: RetrievalInfo;
 }
 
 export interface GuideFacts {

@@ -3,6 +3,7 @@ package com.nopilot.aiservice.service;
 import com.nopilot.aiservice.model.CodeChunk;
 import com.nopilot.aiservice.model.RetrievedChunk;
 import org.springframework.ai.document.Document;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.Filter;
@@ -22,10 +23,18 @@ import java.util.*;
 public class AiIndexStore {
     private final JdbcTemplate jdbc;
     private final VectorStore vectorStore;
+    private final String vectorTable;
 
-    public AiIndexStore(JdbcTemplate jdbc, VectorStore vectorStore) {
+    public AiIndexStore(
+            JdbcTemplate jdbc,
+            VectorStore vectorStore,
+            @Value("${spring.ai.vectorstore.pgvector.table-name:vector_store}") String vectorTable) {
         this.jdbc = jdbc;
         this.vectorStore = vectorStore;
+        if (!vectorTable.matches("[A-Za-z0-9_]+")) {
+            throw new IllegalArgumentException("Invalid vector table name: " + vectorTable);
+        }
+        this.vectorTable = vectorTable;
     }
 
     @Transactional
@@ -108,6 +117,92 @@ public class AiIndexStore {
                         document.getMetadata(),
                         document.getText()))
                 .toList();
+    }
+
+    // ---------------------------------------------------------------- lexical retrieval
+    // The vector table is owned by Spring AI's PgVectorStore (id, content, metadata json, embedding).
+    // These queries read it directly for exact file-name and keyword matches, always scoped to the
+    // repository AND its owner. Patterns are sanitised before they reach LIKE; values are bound, never concatenated.
+
+    /** Chunks of files whose path contains any of the patterns, at most perFile chunks per file. */
+    public List<RetrievedChunk> searchByPath(UUID id, String email, List<String> patterns, int perFile, int limit) {
+        List<String> likes = likePatterns(patterns);
+        if (likes.isEmpty()) {
+            return List.of();
+        }
+        List<Object> args = new ArrayList<>(List.of(id.toString(), email));
+        args.addAll(likes);
+        args.add(perFile);
+        args.add(limit);
+        String sql = "SELECT id, content, fp, lang, sl, el, sym, hash FROM ("
+                + " SELECT id::text AS id, content, metadata->>'filePath' AS fp, metadata->>'language' AS lang,"
+                + " metadata->>'startLine' AS sl, metadata->>'endLine' AS el, metadata->>'symbol' AS sym,"
+                + " metadata->>'contentHash' AS hash,"
+                + " ROW_NUMBER() OVER (PARTITION BY metadata->>'filePath' ORDER BY (metadata->>'startLine')::int) AS rn"
+                + " FROM " + vectorTable
+                + " WHERE metadata->>'repositoryId' = ? AND metadata->>'ownerEmail' = ?"
+                + " AND (" + String.join(" OR ", java.util.Collections.nCopies(likes.size(), "metadata->>'filePath' ILIKE ?")) + ")"
+                + ") t WHERE rn <= ? ORDER BY fp, rn LIMIT ?";
+        return jdbc.query(sql, (rs, row) -> chunkFrom(rs, id), args.toArray());
+    }
+
+    /** Chunks whose text contains any of the terms, best (most terms matched) first. */
+    public List<RetrievedChunk> searchByContent(UUID id, String email, List<String> terms, int limit) {
+        List<String> likes = likePatterns(terms);
+        if (likes.isEmpty()) {
+            return List.of();
+        }
+        String hits = String.join(" + ", java.util.Collections.nCopies(likes.size(), "(CASE WHEN content ILIKE ? THEN 1 ELSE 0 END)"));
+        List<Object> args = new ArrayList<>(likes);          // for the hit counter
+        args.add(id.toString());
+        args.add(email);
+        args.addAll(likes);                                    // for the WHERE clause
+        args.add(limit);
+        String sql = "SELECT id::text AS id, content, metadata->>'filePath' AS fp, metadata->>'language' AS lang,"
+                + " metadata->>'startLine' AS sl, metadata->>'endLine' AS el, metadata->>'symbol' AS sym,"
+                + " metadata->>'contentHash' AS hash, (" + hits + ") AS hits"
+                + " FROM " + vectorTable
+                + " WHERE metadata->>'repositoryId' = ? AND metadata->>'ownerEmail' = ?"
+                + " AND (" + String.join(" OR ", java.util.Collections.nCopies(likes.size(), "content ILIKE ?")) + ")"
+                + " ORDER BY hits DESC, fp, (metadata->>'startLine')::int LIMIT ?";
+        return jdbc.query(sql, (rs, row) -> chunkFrom(rs, id), args.toArray());
+    }
+
+    /** Distinct indexed file paths of a repository (used to build a compact layout summary). */
+    public List<String> listFilePaths(UUID id, String email) {
+        return jdbc.queryForList(
+                "SELECT DISTINCT metadata->>'filePath' FROM " + vectorTable
+                        + " WHERE metadata->>'repositoryId' = ? AND metadata->>'ownerEmail' = ? ORDER BY 1",
+                String.class, id.toString(), email);
+    }
+
+    private RetrievedChunk chunkFrom(java.sql.ResultSet rs, UUID repositoryId) throws java.sql.SQLException {
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put("repositoryId", repositoryId.toString());
+        metadata.put("filePath", rs.getString("fp"));
+        metadata.put("language", rs.getString("lang"));
+        metadata.put("startLine", rs.getString("sl"));
+        metadata.put("endLine", rs.getString("el"));
+        metadata.put("contentHash", rs.getString("hash"));
+        if (rs.getString("sym") != null) {
+            metadata.put("symbol", rs.getString("sym"));
+        }
+        return new RetrievedChunk(rs.getString("id"), 0.0, metadata, rs.getString("content"));
+    }
+
+    /**
+     * Keeps only safe characters (so neither "%" nor "\\" can occur) and escapes "_", which LIKE
+     * would otherwise treat as "any single character".
+     */
+    private List<String> likePatterns(List<String> raw) {
+        List<String> result = new ArrayList<>();
+        for (String value : raw) {
+            String clean = value == null ? "" : value.replaceAll("[^A-Za-z0-9_./@()=: -]", "").strip();
+            if (clean.length() >= 3) {
+                result.add("%" + clean.replace("_", "\\_") + "%");
+            }
+        }
+        return result;
     }
 
     private void deleteVectors(UUID repositoryId, String email) {

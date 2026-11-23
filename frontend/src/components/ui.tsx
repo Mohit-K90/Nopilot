@@ -1,4 +1,4 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react';
 import { Icon, type IconName } from './Icon';
 import type { Lamp } from '../utils/status';
 
@@ -50,7 +50,8 @@ interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export function Field({ label, error, hint, mono, id, ...rest }: FieldProps) {
-  const inputId = id ?? `f-${label.toLowerCase().replace(/\W+/g, '-')}`;
+  const generated = useId();
+  const inputId = id ?? generated;
   return (
     <div className="field">
       <label className="label" htmlFor={inputId}>{label}</label>
@@ -62,7 +63,7 @@ export function Field({ label, error, hint, mono, id, ...rest }: FieldProps) {
   );
 }
 
-export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
   return <textarea {...props} />;
 }
 
@@ -117,4 +118,27 @@ export function useElapsed(active: boolean): number {
     return () => window.clearInterval(timer);
   }, [active]);
   return seconds;
+}
+
+/** Copies text to the clipboard and confirms briefly. Falls back for non-secure contexts. */
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = Object.assign(document.createElement('textarea'), { value: text });
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+    }
+    setDone(true);
+    window.setTimeout(() => setDone(false), 1500);
+  };
+  return (
+    <Button small icon={done ? 'check' : 'copy'} onClick={() => void copy()} aria-live="polite">
+      {done ? 'Copied' : label}
+    </Button>
+  );
 }

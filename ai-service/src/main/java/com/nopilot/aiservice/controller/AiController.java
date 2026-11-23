@@ -25,7 +25,7 @@ public class AiController {
     @PostMapping("/{id}/chat")
     public Map<String,Object> chat(@PathVariable UUID id,@Valid @RequestBody ChatRequest request,
             Authentication authentication) {
-        return service.chat(id,authentication.getName(),request.question());
+        return service.chat(id,authentication.getName(),request.question(),request.previousQuestion());
     }
 
     @GetMapping("/{id}/guide")

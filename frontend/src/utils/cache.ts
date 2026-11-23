@@ -7,7 +7,7 @@ export const getCachedContents = (id: string) => contents.get(id);
 export const setCachedContents = (id: string, files: RepoFileContent[]) => contents.set(id, files);
 export const dropCachedContents = (id: string) => contents.delete(id);
 
-const PREFIXES = ['nopilot.guide.', 'nopilot.chat.'];
+const PREFIXES = ['nopilot.guide.', 'nopilot.chat.', 'nopilot.activity'];
 
 /** Removes per-repository data persisted in the browser (used on logout / repository deletion). */
 export function clearRepositoryCaches(): void {

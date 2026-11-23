@@ -4,7 +4,9 @@ import { isAbort } from '../api/http';
 import type { GuideFacts } from '../api/types';
 import { Markdown, headingsOf } from '../components/Markdown';
 import { Button, EmptyState, ErrorNotice, Panel, useElapsed } from '../components/ui';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { Link } from '../router/Router';
+import { recordActivity } from '../utils/activity';
 import { formatDate, formatDuration } from '../utils/format';
 import { loadGuide, saveGuide, type StoredGuide } from '../utils/stores';
 import { useRepo } from './RepoContext';
@@ -26,6 +28,7 @@ function exportMarkdown(name: string, guide: StoredGuide) {
 
 export function GuidePage() {
   const { repo, ai, busy, runAi } = useRepo();
+  useDocumentTitle(`${repo.owner}/${repo.repoName} · Guide`);
   const [guide, setGuide] = useState<StoredGuide | null>(() => loadGuide(repo.id));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +44,7 @@ export function GuidePage() {
       const stored: StoredGuide = { guide: result.guide, facts: result.facts, generatedAt: new Date().toISOString() };
       saveGuide(repo.id, stored);
       setGuide(stored);
+      recordActivity({ type: 'guide', repoId: repo.id, repo: `${repo.owner}/${repo.repoName}` });
     } catch (e) {
       if (!isAbort(e)) setError(e instanceof Error ? e.message : String(e));
     } finally {

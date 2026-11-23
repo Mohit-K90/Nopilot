@@ -1,11 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRepository, deleteRepository, listRepositories } from '../api/repositories';
 import type { Repository } from '../api/types';
+import { ActivityList } from '../components/Activity';
+import { useActivity } from '../hooks/useActivity';
 import { Button, EmptyState, ErrorNotice, Field, Loading, Panel, StatusLamp } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { Link, useNavigate } from '../router/Router';
+import { recordActivity } from '../utils/activity';
 import { clearRepositoryData } from '../utils/cache';
-import { formatDate, GITHUB_URL, normalizeGithubUrl, plural } from '../utils/format';
+import { formatBytes, formatDate, GITHUB_URL, normalizeGithubUrl, plural } from '../utils/format';
 import { overallStatus } from '../utils/status';
 
 function ConnectForm() {
@@ -28,6 +32,7 @@ function ConnectForm() {
     setBusy(true);
     try {
       const created = await createRepository(normalized);
+      recordActivity({ type: 'connected', repoId: created.repositoryId, repo: normalized.replace('https://github.com/', '').replace(/\/$/, '').replace(/\.git$/, '') });
       navigate(`/repositories/${created.repositoryId}${fetchNow ? '?start=github' : ''}`);
     } catch (e) {
       setServerError(e instanceof Error ? e.message : String(e));
@@ -39,7 +44,7 @@ function ConnectForm() {
     <Panel title="Connect repository">
       <form onSubmit={submit} noValidate>
         <Field label="GitHub URL" mono placeholder="https://github.com/owner/repo" value={url} error={error}
-          hint="Public repositories only." onChange={(e) => setUrl(e.target.value)} />
+          hint="Public repositories only." onChange={(e) => { setUrl(e.target.value); setError(undefined); setServerError(null); }} />
         <label className="row" style={{ marginBottom: 16, gap: 8, cursor: 'pointer' }}>
           <input type="checkbox" checked={fetchNow} onChange={(e) => setFetchNow(e.target.checked)} />
           <span>Fetch files from GitHub right away</span>
@@ -49,6 +54,69 @@ function ConnectForm() {
       </form>
     </Panel>
   );
+}
+
+function Stats({ repos }: { repos: Repository[] }) {
+  const ready = repos.filter((r) => r.status === 'READY');
+  const files = ready.reduce((sum, r) => sum + (r.fileCount ?? 0), 0);
+  const bytes = ready.reduce((sum, r) => sum + (r.totalSizeBytes ?? 0), 0);
+  const failed = repos.filter((r) => r.status === 'FAILED').length;
+  const tiles: [string, string | number, string][] = [
+    ['Repositories', repos.length, failed ? `${failed} failed` : 'connected'],
+    ['Ready', ready.length, 'files fetched'],
+    ['Files stored', files, 'across ready repositories'],
+    ['Stored size', formatBytes(bytes), 'source text'],
+  ];
+  return (
+    <div className="stats" aria-label="Workspace summary">
+      {tiles.map(([label, value, sub]) => (
+        <div className="stat" key={label}>
+          <span className="stat__label">{label}</span>
+          <span className="stat__value">{value}</span>
+          <span className="stat__sub">{sub}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function GettingStarted({ repos }: { repos: Repository[] }) {
+  const log = useActivity();
+  const done = (type: string) => log.some((e) => e.type === type);
+  const target = repos.find((r) => r.status === 'READY') ?? repos[0];
+  const base = target ? `/repositories/${target.id}` : null;
+  const steps: { label: string; done: boolean; to: string | null; cta: string }[] = [
+    { label: 'Connect a GitHub repository', done: repos.length > 0, to: null, cta: '' },
+    { label: 'Fetch its files from GitHub', done: repos.some((r) => r.status === 'READY'), to: base, cta: 'Open' },
+    { label: 'Build the AI index', done: done('indexed'), to: base, cta: 'Open' },
+    { label: 'Ask the assistant a question', done: done('question'), to: base && `${base}/assistant`, cta: 'Ask' },
+    { label: 'Generate the onboarding guide', done: done('guide'), to: base && `${base}/guide`, cta: 'Generate' },
+  ];
+  const complete = steps.filter((s) => s.done).length;
+  if (complete === steps.length) return null;
+  const next = steps.find((s) => !s.done);
+  return (
+    <Panel title={`Getting started · ${complete}/${steps.length}`}>
+      <div className="progress" aria-hidden="true">{steps.map((s) => <i key={s.label} data-on={s.done} />)}</div>
+      <ul className="checklist">
+        {steps.map((s) => (
+          <li key={s.label} data-done={s.done}>
+            <span className="box" aria-hidden="true">{s.done ? '✓' : ''}</span>
+            <span>
+              <span className="sr-only">{s.done ? 'Done: ' : 'To do: '}</span>{s.label}
+              {s === next && s.to && <Link className="go" to={s.to}>{s.cta} →</Link>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted" style={{ margin: '10px 0 0', fontSize: 12 }}>Progress for the last three steps is tracked in this browser.</p>
+    </Panel>
+  );
+}
+
+function RecentActivity() {
+  const entries = useActivity();
+  return <Panel title="Recent activity"><ActivityList entries={entries} limit={6} /></Panel>;
 }
 
 function RepoRow({ repo, onDeleted }: { repo: Repository; onDeleted: () => void }) {
@@ -100,6 +168,7 @@ function RepoRow({ repo, onDeleted }: { repo: Repository; onDeleted: () => void 
 }
 
 export function RepositoriesPage() {
+  useDocumentTitle('Repositories');
   const { data, error, loading, reload } = useAsync((signal) => listRepositories(signal), []);
   const [filter, setFilter] = useState('');
   const processing = data?.some((r) => r.status === 'INGESTING') ?? false;
@@ -118,8 +187,13 @@ export function RepositoriesPage() {
         <div><h1>Repositories</h1><p>Connect a public GitHub repository, then fetch, index and explore it.</p></div>
         <Button icon="refresh" onClick={reload} busy={loading && !!data}>Refresh</Button>
       </div>
+      {data && <Stats repos={data} />}
       <div className="grid-2">
-        <ConnectForm />
+        <div className="stack">
+          <ConnectForm />
+          {data && <GettingStarted repos={data} />}
+          <RecentActivity />
+        </div>
         <Panel title={`Your repositories${data ? ` (${data.length})` : ''}`} flush
           actions={data && data.length > 5 ? <input className="input" style={{ width: 160, padding: '2px 6px' }} placeholder="Filter" aria-label="Filter repositories" value={filter} onChange={(e) => setFilter(e.target.value)} /> : undefined}>
           {loading && !data ? <Loading text="Loading repositories" />

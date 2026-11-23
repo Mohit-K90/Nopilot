@@ -1,7 +1,22 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { Button, ErrorNotice, Field, InfoNotice, Panel } from '../components/ui';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { Link, Navigate, useNavigate, useSearchParams } from '../router/Router';
+
+function PasswordField({ label, value, error, hint, autoComplete, onChange }: {
+  label: string; value: string; error?: string; hint?: string; autoComplete: string; onChange: (e: { target: { value: string } }) => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div style={{ position: 'relative' }}>
+      <Field label={label} type={visible ? 'text' : 'password'} autoComplete={autoComplete} value={value} error={error} hint={hint} onChange={onChange}
+        autoCapitalize="none" spellCheck={false} />
+      <button type="button" className="btn btn--small btn--ghost" aria-pressed={visible} onClick={() => setVisible(!visible)}
+        style={{ position: 'absolute', right: 0, top: -4 }}>{visible ? 'Hide' : 'Show'}</button>
+    </div>
+  );
+}
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -29,6 +44,7 @@ function useAuthForm() {
 }
 
 export function LoginPage() {
+  useDocumentTitle('Sign in');
   const { login } = useAuth();
   const form = useAuthForm();
   const [email, setEmail] = useState('');
@@ -53,8 +69,10 @@ export function LoginPage() {
       <form onSubmit={onSubmit} noValidate>
         {form.notice && <div style={{ marginBottom: 16 }}><InfoNotice>{form.notice}</InfoNotice></div>}
         {form.error && <div style={{ marginBottom: 16 }}><ErrorNotice title="Sign-in failed" message={form.error} /></div>}
-        <Field label="Email" type="email" autoComplete="email" value={email} error={errors.email} onChange={(e) => setEmail(e.target.value)} />
-        <Field label="Password" type="password" autoComplete="current-password" value={password} error={errors.password} onChange={(e) => setPassword(e.target.value)} />
+        <Field label="Email" type="email" autoComplete="email" autoFocus value={email} error={errors.email}
+          onChange={(e) => { setEmail(e.target.value); setErrors({ ...errors, email: undefined }); }} />
+        <PasswordField label="Password" autoComplete="current-password" value={password} error={errors.password}
+          onChange={(e) => { setPassword(e.target.value); setErrors({ ...errors, password: undefined }); }} />
         <Button type="submit" variant="primary" busy={form.busy} icon="send">{form.busy ? 'Signing in' : 'Sign in'}</Button>
         <div className="auth__switch">No account yet? <Link to="/register">Create one</Link></div>
       </form>
@@ -63,6 +81,7 @@ export function LoginPage() {
 }
 
 export function RegisterPage() {
+  useDocumentTitle('Create account');
   const { register } = useAuth();
   const form = useAuthForm();
   const [values, setValues] = useState({ username: '', email: '', password: '' });
@@ -70,7 +89,10 @@ export function RegisterPage() {
 
   if (form.status === 'authenticated') return <Navigate to={form.target} />;
 
-  const set = (key: keyof typeof values) => (e: { target: { value: string } }) => setValues({ ...values, [key]: e.target.value });
+  const set = (key: keyof typeof values) => (e: { target: { value: string } }) => {
+    setValues({ ...values, [key]: e.target.value });
+    setErrors({ ...errors, [key]: undefined });
+  };
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -89,9 +111,9 @@ export function RegisterPage() {
     <Panel title="Create account">
       <form onSubmit={onSubmit} noValidate>
         {form.error && <div style={{ marginBottom: 16 }}><ErrorNotice title="Registration failed" message={form.error} /></div>}
-        <Field label="Username" autoComplete="username" value={values.username} error={errors.username} onChange={set('username')} />
+        <Field label="Username" autoComplete="username" autoFocus value={values.username} error={errors.username} onChange={set('username')} />
         <Field label="Email" type="email" autoComplete="email" value={values.email} error={errors.email} onChange={set('email')} />
-        <Field label="Password" type="password" autoComplete="new-password" value={values.password} error={errors.password}
+        <PasswordField label="Password" autoComplete="new-password" value={values.password} error={errors.password}
           hint="At least 8 characters" onChange={set('password')} />
         <Button type="submit" variant="primary" busy={form.busy} icon="send">{form.busy ? 'Creating account' : 'Create account'}</Button>
         <div className="auth__switch">Already registered? <Link to="/login">Sign in</Link></div>

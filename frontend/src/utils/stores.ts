@@ -1,4 +1,4 @@
-import type { ChatSource, GuideFacts } from '../api/types';
+import type { ChatSource, GuideFacts, RetrievalInfo } from '../api/types';
 
 /** Generated guides cost a local-LLM run, so the last result is kept per repository in the browser. */
 export interface StoredGuide {
@@ -29,6 +29,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   sources?: ChatSource[];
+  retrieval?: RetrievalInfo;
 }
 
 const MAX_MESSAGES = 60;

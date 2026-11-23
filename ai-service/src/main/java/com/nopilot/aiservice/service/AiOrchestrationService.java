@@ -20,6 +20,7 @@ public class AiOrchestrationService {
     private final PromptBuilder prompts;
     private final RequestPolicy policy;
     private final FactsExtractor factsExtractor;
+    private final RetrievalService retrieval;
     private final AiProperties properties;
 
     public AiOrchestrationService(
@@ -32,6 +33,7 @@ public class AiOrchestrationService {
             PromptBuilder prompts,
             RequestPolicy policy,
             FactsExtractor factsExtractor,
+            RetrievalService retrieval,
             AiProperties properties) {
         this.repositoryClient = repositoryClient;
         this.chatClient = chatClientBuilder.build();
@@ -42,6 +44,7 @@ public class AiOrchestrationService {
         this.prompts = prompts;
         this.policy = policy;
         this.factsExtractor = factsExtractor;
+        this.retrieval = retrieval;
         this.properties = properties;
     }
 
@@ -94,6 +97,14 @@ public class AiOrchestrationService {
     }
 
     public Map<String, Object> chat(UUID id, String email, String question) {
+        return chat(id, email, question, null);
+    }
+
+    /**
+     * previousQuestion is optional. It is NOT sent as chat history: it only helps the retrieval step
+     * and the prompt understand short follow-ups such as "and its dependencies?".
+     */
+    public Map<String, Object> chat(UUID id, String email, String question, String previousQuestion) {
         ensureReady(id, email);
         if (question == null || question.isBlank()
                 || question.length() > properties.getChat().getMaxQuestionChars()) {
@@ -104,34 +115,53 @@ public class AiOrchestrationService {
             return Map.of("repositoryId", id, "answer", RequestPolicy.REFUSAL, "sources", List.of());
         }
 
-        List<RetrievedChunk> retrieved = indexStore.search(id, email, question,
-                properties.getChat().getRetrievalTopK(),
-                properties.getRetrieval().getSimilarityThreshold());
-        List<ContextChunk> context = contextBuilder.build(id, retrieved,
+        RetrievalService.Result found = retrieval.retrieve(id, email, question, previousQuestion);
+        List<ContextChunk> context = contextBuilder.buildRanked(id, found.chunks(),
                 properties.getChat().getMaxChunksInPrompt(),
                 properties.getChat().getMaxChunksPerFile(),
                 properties.getChat().getMaxContextChars());
 
         if (context.isEmpty()) {
             return Map.of("repositoryId", id, "answer", PromptBuilder.INSUFFICIENT_CONTEXT,
-                    "sources", List.of());
+                    "sources", List.of(), "retrieval", retrievalInfo(found, context));
         }
 
-        String answer = chatClient.prompt()
+        // The layout summary costs ~150 tokens, so it is only added to overview-style questions.
+        String repoMap = found.plan().intent() == QueryPlanner.Intent.GENERAL
+                ? ""
+                : RepoMap.summarize(indexStore.listFilePaths(id, email));
+
+        String raw = chatClient.prompt()
                 .system(prompts.chatSystemPrompt())
-                .user(prompts.chatUserPrompt(context, question))
+                .user(prompts.chatUserPrompt(context, question, previousQuestion, repoMap))
                 .call()
                 .content();
+
+        AnswerPostProcessor.Result processed = AnswerPostProcessor.process(raw, context.size());
+        String answer = processed.answer().isBlank() ? PromptBuilder.INSUFFICIENT_CONTEXT : processed.answer();
 
         List<Map<String, Object>> sources = context.stream().map(chunk -> Map.<String, Object>of(
                 "citation", "[" + chunk.number() + "]",
                 "filePath", chunk.filePath(),
-                "language", chunk.language(),
+                "language", Objects.toString(chunk.language(), ""),
                 "startLine", chunk.startLine(),
                 "endLine", chunk.endLine(),
-                "score", chunk.score())).toList();
+                "score", chunk.score(),
+                "cited", processed.cited().contains(chunk.number()))).toList();
 
-        return Map.of("repositoryId", id, "answer", answer, "sources", sources);
+        return Map.of("repositoryId", id, "answer", answer, "sources", sources,
+                "retrieval", retrievalInfo(found, context));
+    }
+
+    /** Transparency for the UI: what was searched and how much code actually reached the model. */
+    private Map<String, Object> retrievalInfo(RetrievalService.Result found, List<ContextChunk> context) {
+        return Map.of(
+                "intent", found.plan().intent().name(),
+                "vectorHits", found.vectorHits(),
+                "pathHits", found.pathHits(),
+                "keywordHits", found.keywordHits(),
+                "chunksUsed", context.size(),
+                "filesUsed", context.stream().map(ContextChunk::filePath).distinct().count());
     }
 
     public Map<String, Object> guide(UUID id, String email, String token) {
@@ -171,11 +201,10 @@ public class AiOrchestrationService {
                 + "\nHow to run: " + facts.howToRun();
 
         String retrievalQuery = "Explain this repository's purpose, main execution flow and component interactions";
-        List<RetrievedChunk> retrieved = indexStore.search(id, email, retrievalQuery,
-                properties.getChat().getRetrievalTopK(),
-                properties.getRetrieval().getSimilarityThreshold());
-        List<ContextChunk> context = contextBuilder.build(id, retrieved,
-                properties.getChat().getMaxChunksInPrompt(),
+        // Hybrid retrieval with an overview question pulls in README, build file and entry points as anchors.
+        RetrievalService.Result found = retrieval.retrieve(id, email, retrievalQuery, null);
+        List<ContextChunk> context = contextBuilder.buildRanked(id, found.chunks(),
+                properties.getChat().getMaxChunksInPrompt() + 2,
                 properties.getChat().getMaxChunksPerFile(),
                 properties.getGuide().getMaxContextChars());
 

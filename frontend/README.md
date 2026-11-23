@@ -45,8 +45,19 @@ Repository Service `PENDING / INGESTING / READY / FAILED` = pipeline step 01 "Gi
 AI Service status row (`404` = not indexed, `INGESTING / READY / FAILED`) = step 02 "AI index".
 While either is `INGESTING`, or this tab is waiting on an ingest call, the page polls every 3 s.
 
+## Features beyond the basics
+
+* **Dashboard** (Repositories page): workspace readouts, a Getting-started checklist (hides when complete), and a local
+  Recent-activity log. Activity is recorded by this browser only and is wiped on sign-out.
+* **Command palette:** `Ctrl/Cmd + K` (or `/` when not typing) to jump to repositories, tabs and files, switch theme, sign out.
+* **Overview:** largest files, recent activity for the repository. **Files:** Open on GitHub (with line range), copy path/source.
+* **Assistant:** follow-up questions (sends only the previous question), sources the answer actually cites are marked,
+  retrieval summary per answer, export transcript as markdown.
+* **Dark mode = CRT terminal:** phosphor-green palette, scanlines + vignette, glow on headings, blinking cursor wordmark.
+
 ## Behaviour worth knowing
 
+* **Dark mode:** slider switch in the top bar (and on the sign-in/register screens). Follows the operating-system setting until the user chooses; the choice is saved in `localStorage` (`nopilot.theme`) and applied before first paint (inline script in `index.html`). Colours are CSS variables in `src/styles/app.css` (`:root` and `:root[data-theme='dark']`).
 * JWT is stored in `localStorage`; any 401 from an authenticated call signs the user out with a notice.
 * Both ingest calls are synchronous on the server; the UI keeps the request open, shows elapsed time and polls status.
 * `/contents` returns every stored file at once; it is fetched once per repository visit and cached in memory.

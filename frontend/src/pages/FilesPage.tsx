@@ -4,7 +4,8 @@ import { getRepositoryContents, getRepositoryFiles } from '../api/repositories';
 import type { RepoFileContent, RepoFileMeta } from '../api/types';
 import { CodeView } from '../components/CodeView';
 import { Icon } from '../components/Icon';
-import { Button, EmptyState, ErrorNotice, InfoNotice, Loading, Panel } from '../components/ui';
+import { Button, CopyButton, EmptyState, ErrorNotice, InfoNotice, Loading, Panel } from '../components/ui';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useAsync } from '../hooks/useAsync';
 import { Link, useNavigate, useSearchParams } from '../router/Router';
 import { getCachedContents, setCachedContents } from '../utils/cache';
@@ -70,6 +71,7 @@ function Highlighted({ text, query }: { text: string; query: string }) {
 
 export function FilesPage() {
   const { repo } = useRepo();
+  useDocumentTitle(`${repo.owner}/${repo.repoName} · Files`);
   const navigate = useNavigate();
   const params = useSearchParams();
   const selected = params.get('path');
@@ -118,6 +120,11 @@ export function FilesPage() {
     }
   }, [meta.data, selected, navigate, repo.id]);
 
+  // Keep the selected file visible in the tree (e.g. after following a source reference from the assistant).
+  useEffect(() => {
+    document.querySelector('.tree [aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [selected, open]);
+
   if (repo.status !== 'READY') {
     return <EmptyState title="No files to browse yet" action={<Link className="btn btn--primary" to={`/repositories/${repo.id}`}>Go to overview</Link>}>
       Fetch the repository from GitHub first (current status: {repo.status}).</EmptyState>;
@@ -138,7 +145,7 @@ export function FilesPage() {
         <div style={{ padding: 8, borderBottom: '1px solid var(--line)' }}>
           <input className="input input--mono" placeholder="Filter by path…" aria-label="Filter files" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <div className="tree" role="tree">
+        <div className="tree" aria-label="Repository files">
           {q ? (
             matches.length === 0 ? <p className="muted" style={{ padding: 12 }}>No file path contains “{q}”.</p>
               : matches.slice(0, 300).map((f) => (
@@ -173,7 +180,15 @@ export function FilesPage() {
               ) : (
                 <CodeView code={file.content} languageLabel={file.language} path={file.path} hitFrom={hitFrom} hitTo={hitTo} />
               )}
-              {selected && <div style={{ padding: 8, borderTop: '1px solid var(--ink)' }} className="row">
+              {selected && <div style={{ padding: 8, borderTop: '1px solid var(--edge)' }} className="row">
+                <CopyButton text={selected} label="Copy path" />
+                {meta.data!.defaultBranch && (
+                  <a className="btn btn--small" target="_blank" rel="noopener noreferrer"
+                    href={`${repo.githubUrl}/blob/${encodeURIComponent(meta.data!.defaultBranch)}/${encodeURI(selected)}${hitFrom ? `#L${hitFrom}-L${hitTo ?? hitFrom}` : ''}`}>
+                    Open on GitHub
+                  </a>
+                )}
+                {file && <CopyButton text={file.content} label="Copy source" />}
                 <Button small onClick={() => navigate(`/repositories/${repo.id}/assistant?ask=${encodeURIComponent(`Explain ${selected}`)}`)}>Ask the assistant about this file</Button>
               </div>}
             </>

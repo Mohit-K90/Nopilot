@@ -16,15 +16,33 @@ import java.util.UUID;
 @Component
 public class ContextBuilder {
 
+    /** Sorts by score (best first), then packs. Use for plain vector-search results. */
     public List<ContextChunk> build(
             UUID repositoryId,
             List<RetrievedChunk> retrieved,
             int maxChunks,
             int maxChunksPerFile,
             int maxContextChars) {
+        List<RetrievedChunk> sorted = onlyRepository(repositoryId, retrieved);
+        sorted.sort(Comparator.comparingDouble(RetrievedChunk::score).reversed());
+        return pack(sorted, maxChunks, maxChunksPerFile, maxContextChars);
+    }
 
-        List<RetrievedChunk> candidates = onlyRepository(repositoryId, retrieved);
-        candidates.sort(Comparator.comparingDouble(RetrievedChunk::score).reversed());
+    /** Packs chunks in the order given (already ranked, e.g. by rank fusion). Still repository-filtered. */
+    public List<ContextChunk> buildRanked(
+            UUID repositoryId,
+            List<RetrievedChunk> ranked,
+            int maxChunks,
+            int maxChunksPerFile,
+            int maxContextChars) {
+        return pack(onlyRepository(repositoryId, ranked), maxChunks, maxChunksPerFile, maxContextChars);
+    }
+
+    private List<ContextChunk> pack(
+            List<RetrievedChunk> candidates,
+            int maxChunks,
+            int maxChunksPerFile,
+            int maxContextChars) {
 
         Set<String> seen = new HashSet<>();
         Map<String, Integer> perFile = new HashMap<>();

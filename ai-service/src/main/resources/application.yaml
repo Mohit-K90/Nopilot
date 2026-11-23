@@ -22,7 +22,11 @@ spring:
         options:
           model: ${OLLAMA_CHAT_MODEL:qwen2.5:3b}
           temperature: 0.1
-          num-predict: 700
+          # Ollama's default context window is small (2048-4096 tokens). The system prompt + code context +
+          # question + answer must FIT, otherwise Ollama silently drops the START of the prompt (the instructions).
+          # 8192 tokens costs roughly 0.3 GB of VRAM for a 3B model: fine on a 4 GB GPU.
+          num-ctx: 8192
+          num-predict: 900
       embedding:
         options:
           model: ${OLLAMA_EMBEDDING_MODEL:nomic-embed-text}
@@ -63,15 +67,15 @@ nopilot:
       similarity-threshold: 0.30
       snippet-chars: 400
     chat:
-      retrieval-top-k: 8
-      max-chunks-in-prompt: 5
-      max-chunks-per-file: 2
-      max-context-chars: 5000
+      retrieval-top-k: 12
+      max-chunks-in-prompt: 7
+      max-chunks-per-file: 3
+      max-context-chars: 7500
       temperature: 0.1
       max-output-tokens: 512
       max-question-chars: 1000
     guide:
-      max-context-chars: 5000
+      max-context-chars: 7000
       max-output-tokens: 700
       max-files-listed: 40
       max-dependencies: 30

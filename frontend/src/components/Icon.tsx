@@ -24,6 +24,7 @@ const PATHS: Record<string, ReactNode> = {
   send: <path d="M1.5 8h11M8.5 3.5L13 8l-4.5 4.5" />,
   download: <path d="M8 1.5v8M4.5 6.5L8 10l3.5-3.5M2.5 13.5h11" />,
   menu: <path d="M2 4h12M2 8h12M2 12h12" />,
+  copy: <path d="M5.5 5.5h8v8h-8zM2.5 10.5v-8h8" />,
   info: <path d="M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM8 7v4.5M8 4.6v.6" />,
 };
 

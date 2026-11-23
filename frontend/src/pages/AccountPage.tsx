@@ -1,7 +1,9 @@
 import { useAuth } from '../auth/AuthContext';
 import { Button, Panel } from '../components/ui';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 export function AccountPage() {
+  useDocumentTitle('Account');
   const { user, logout } = useAuth();
   return (
     <>

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as authApi from '../api/auth';
-import { configureHttp, isAbort } from '../api/http';
+import { ApiError, configureHttp, isAbort } from '../api/http';
 import type { UserProfile } from '../api/types';
 import { clearRepositoryCaches } from '../utils/cache';
 import { clearToken, loadToken, saveToken, tokenExpired } from './token';
@@ -68,7 +68,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (isAbort(error)) {
           return;
         }
-        // 401 is handled by onUnauthorized; for network errors keep the user out but keep the token.
+        // 401 is handled by onUnauthorized. For any other failure (e.g. server down) keep the token
+        // so a reload works once the backend is back, but tell the user why they see the login page.
+        setNotice(error instanceof ApiError && error.isNetwork
+          ? 'Cannot reach the server. Check that the backend services are running, then sign in again.'
+          : 'Could not restore your session. Please sign in again.');
         setStatus('anonymous');
       });
     return () => controller.abort();

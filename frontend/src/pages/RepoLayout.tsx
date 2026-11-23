@@ -7,7 +7,7 @@ import { githubStage } from '../utils/status';
 import { RepoProvider, useRepo } from './RepoContext';
 
 function Header() {
-  const { repo, busy } = useRepo();
+  const { repo, busy, syncError } = useRepo();
   const stage = githubStage(repo, busy === 'github');
   return (
     <div className="repohead">
@@ -25,6 +25,11 @@ function Header() {
         <NavLink to={`/repositories/${repo.id}/assistant`}><Icon name="terminal" />AI Assistant</NavLink>
         <NavLink to={`/repositories/${repo.id}/guide`}><Icon name="book" />Guide</NavLink>
       </nav>
+      {syncError && (
+        <div style={{ marginBottom: 16 }}>
+          <ErrorNotice title="Status may be out of date" message={`${syncError} Retrying while processing continues.`} />
+        </div>
+      )}
     </div>
   );
 }
