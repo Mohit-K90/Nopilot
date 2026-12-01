@@ -3,7 +3,7 @@
 
 **Understand with AI. Engineer without it.**
 
-YOUR-VIDEO-URL
+[YOUR-VIDEO-URL](https://github.com/user-attachments/assets/fd41c11b-719d-43f4-bd2c-3e64e93f70c7)
 
 NoPilot helps developers understand unfamiliar GitHub repositories. Connect a repository, let NoPilot fetch and index its contents, and then ask questions in plain language.
 
