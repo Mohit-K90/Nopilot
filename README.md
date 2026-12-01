@@ -14,6 +14,11 @@
 
 NoPilot helps developers understand unfamiliar GitHub repositories. Connect a repository, let NoPilot fetch and index its contents, and then ask questions in plain language.
 
+Answers are grounded in the actual source code, with citations to the files and line ranges used to generate them. Requests to write, modify, or generate code are explicitly declined.
+
+**NoPilot is an understanding tool, not a code generator.**
+
+---
 
 ## Architecture
 
@@ -167,7 +172,7 @@ Configure the remaining database and application variables as required by `.env.
 
 **4. Start the backend services**
 
-Run each service in a separate terminal:
+Run each service in a separate terminal.
 
 User service:
 
