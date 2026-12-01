@@ -3,10 +3,15 @@ spring:
     name: repository-service
 
   datasource:
-    url: jdbc:postgresql://localhost:5432/nopilot_repositories
+    url: ${REPO_DB_URL:jdbc:postgresql://localhost:5432/nopilot_repositories}
     username: ${DB_USERNAME:postgres}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      # Free hosted Postgres can be asleep (cold start): wait instead of failing startup.
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:30000}
+      initialization-fail-timeout: ${DB_INIT_TIMEOUT_MS:60000}
+      keepalive-time: 300000
 
   jpa:
     open-in-view: false
@@ -32,6 +37,9 @@ nopilot:
     connect-timeout-seconds: 5
     read-timeout-seconds: 20
   ingestion:
-    max-files: 200
-    max-file-size-bytes: 102400
-    max-total-size-bytes: 5242880
+    # true: POST /ingest returns immediately (status INGESTING) and runs in the background. Needed behind
+    # proxies that cut long requests (Hugging Face). false keeps the original synchronous behaviour.
+    async: ${INGEST_ASYNC:false}
+    max-files: ${INGEST_MAX_FILES:200}
+    max-file-size-bytes: ${INGEST_MAX_FILE_BYTES:102400}
+    max-total-size-bytes: ${INGEST_MAX_TOTAL_BYTES:5242880}

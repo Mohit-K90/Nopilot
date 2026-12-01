@@ -12,6 +12,7 @@ public class AiProperties {
     private final Retrieval retrieval = new Retrieval();
     private final Chat chat = new Chat();
     private final Guide guide = new Guide();
+    private final Limits limits = new Limits();
 
     public RepositoryService getRepositoryService() { return repositoryService; }
     public Ingestion getIngestion() { return ingestion; }
@@ -19,6 +20,7 @@ public class AiProperties {
     public Retrieval getRetrieval() { return retrieval; }
     public Chat getChat() { return chat; }
     public Guide getGuide() { return guide; }
+    public Limits getLimits() { return limits; }
 
     public static class RepositoryService {
         private String baseUrl = "http://localhost:8082";
@@ -37,6 +39,9 @@ public class AiProperties {
         private int embeddingBatchSize = 16;
         private int workerThreads = 1;
         private int queueCapacity = 10;
+        private boolean async = false;
+        public boolean isAsync() { return async; }
+        public void setAsync(boolean value) { this.async = value; }
         public long getMaxFileBytes() { return maxFileBytes; }
         public void setMaxFileBytes(long value) { this.maxFileBytes = value; }
         public int getEmbeddingBatchSize() { return embeddingBatchSize; }
@@ -111,5 +116,21 @@ public class AiProperties {
         public void setMaxFilesListed(int value) { this.maxFilesListed = value; }
         public int getMaxDependencies() { return maxDependencies; }
         public void setMaxDependencies(int value) { this.maxDependencies = value; }
+    }
+
+    /** Per-user daily caps for a public demo. 0 means unlimited. */
+    public static class Limits {
+        private int dailyChat = 0;
+        private int dailyGuide = 0;
+        private int dailyIngest = 0;
+        private int globalDailyChat = 0;
+        public int getDailyChat() { return dailyChat; }
+        public void setDailyChat(int value) { this.dailyChat = value; }
+        public int getDailyGuide() { return dailyGuide; }
+        public void setDailyGuide(int value) { this.dailyGuide = value; }
+        public int getDailyIngest() { return dailyIngest; }
+        public void setDailyIngest(int value) { this.dailyIngest = value; }
+        public int getGlobalDailyChat() { return globalDailyChat; }
+        public void setGlobalDailyChat(int value) { this.globalDailyChat = value; }
     }
 }

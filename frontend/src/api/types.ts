@@ -67,11 +67,16 @@ export interface AiIndexStatus {
   indexed_at: string | null;
 }
 
+/**
+ * Synchronous backend: finished result (READY + counts). Asynchronous backend (HTTP 202): status INGESTING and
+ * accepted=true; progress then comes from GET .../status. The UI handles both.
+ */
 export interface AiIngestResult {
   repositoryId: string;
   status: string;
-  fileCount: number;
-  chunkCount: number;
+  fileCount?: number;
+  chunkCount?: number;
+  accepted?: boolean;
 }
 
 export interface ChatSource {

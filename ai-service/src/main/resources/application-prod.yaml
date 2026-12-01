@@ -1,0 +1,9 @@
+# Profile "prod" (used by the container): quiet logs, no SQL echo.
+spring:
+  jpa:
+    show-sql: false
+logging:
+  level:
+    root: INFO
+    com.nopilot.aiservice: INFO
+    org.springframework.web: WARN

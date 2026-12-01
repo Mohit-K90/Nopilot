@@ -37,6 +37,21 @@ public class AiIndexStore {
         this.vectorTable = vectorTable;
     }
 
+    public boolean isIngesting(UUID repositoryId, String email) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_repository_indexes WHERE repository_id = ? AND user_email = ? AND status = 'INGESTING'",
+                Integer.class, repositoryId, email);
+        return count != null && count > 0;
+    }
+
+    /** Startup recovery: anything still INGESTING belongs to a process that no longer exists. */
+    @Transactional
+    public int failInterrupted() {
+        return jdbc.update("UPDATE ai_repository_indexes SET status = 'FAILED', "
+                + "failure_reason = 'Interrupted by a service restart. Please index again.', "
+                + "updated_at = CURRENT_TIMESTAMP WHERE status = 'INGESTING'");
+    }
+
     @Transactional
     public void begin(UUID repositoryId, String email) {
         deleteVectors(repositoryId, email);

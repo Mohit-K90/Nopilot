@@ -23,6 +23,10 @@ public class GlobalExceptionHandler {
     ResponseEntity<?> notFound(RuntimeException ex) {
         return error(HttpStatus.NOT_FOUND,ex.getMessage());
     }
+    @ExceptionHandler(QuotaExceededException.class)
+    ResponseEntity<?> tooManyRequests(RuntimeException ex) {
+        return error(HttpStatus.TOO_MANY_REQUESTS,ex.getMessage());
+    }
     @ExceptionHandler(IllegalStateException.class)
     ResponseEntity<?> conflict(RuntimeException ex) {
         return error(HttpStatus.CONFLICT,ex.getMessage());

@@ -69,6 +69,7 @@ export function OverviewPage() {
   const ready = repo.status === 'READY';
   const aiReady = ai?.status === 'READY';
   const activity = useActivity(repo.id);
+  const background = !busy && (repo.status === 'INGESTING' || ai?.status === 'INGESTING');
   const files = useAsync(async (signal) => (ready ? getRepositoryFiles(repo.id, signal) : null), [repo.id, ready, repo.ingestedAt]);
 
   return (
@@ -79,6 +80,8 @@ export function OverviewPage() {
           {aiError && <div style={{ marginBottom: 12 }}><InfoNotice>AI Service status unavailable: {aiError}</InfoNotice></div>}
           {busy && <div style={{ marginBottom: 12 }}><div className="label" style={{ marginBottom: 6 }}>
             {busy === 'github' ? 'Fetching from GitHub' : 'Indexing for AI'} · {formatDuration(elapsed)} — this can take a while, keep this page open</div><div className="bar" /></div>}
+          {background && <div style={{ marginBottom: 12 }} role="status"><div className="label" style={{ marginBottom: 6 }}>
+            {repo.status === 'INGESTING' ? 'Fetching from GitHub' : 'Indexing for AI'} · running in the background — this page updates automatically</div><div className="bar" /></div>}
           <Stage index={1} stage={github}>
             <Button small variant={repo.status === 'READY' ? 'default' : 'primary'} icon="refresh" busy={busy === 'github'}
               disabled={busy === 'ai' || repo.status === 'INGESTING'} onClick={runGithub}>

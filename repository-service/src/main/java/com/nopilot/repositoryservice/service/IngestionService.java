@@ -9,8 +9,12 @@ import com.nopilot.repositoryservice.exception.RepositoryStateException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
@@ -49,17 +53,23 @@ public class IngestionService {
     private final IngestionStore ingestionStore;
     private final GitHubClient gitHubClient;
     private final SourceFileFilter sourceFileFilter;
+    private final TaskExecutor executor;
+    private final boolean async;
 
     public IngestionService(
             RepositoryService repositoryService,
             IngestionStore ingestionStore,
             GitHubClient gitHubClient,
-            SourceFileFilter sourceFileFilter
+            SourceFileFilter sourceFileFilter,
+            @Qualifier("repoIngestExecutor") TaskExecutor executor,
+            @Value("${nopilot.ingestion.async:false}") boolean async
     ) {
         this.repositoryService = repositoryService;
         this.ingestionStore = ingestionStore;
         this.gitHubClient = gitHubClient;
         this.sourceFileFilter = sourceFileFilter;
+        this.executor = executor;
+        this.async = async;
     }
 
     /**
@@ -86,7 +96,25 @@ public class IngestionService {
                     "Ingestion is already in progress for this repository");
         }
 
-        return runIngestion(repository);
+        if (!async) {
+            return runIngestion(repository);
+        }
+
+        // Background mode: answer now with status INGESTING; the client polls GET /api/repositories/{id}.
+        // runIngestion records READY or FAILED (with the reason) itself, so nothing is left INGESTING.
+        try {
+            executor.execute(() -> {
+                try {
+                    runIngestion(repository);
+                } catch (RuntimeException exception) {
+                    log.warn("Background ingestion of {} failed: {}", repositoryId, exception.getMessage());
+                }
+            });
+        } catch (TaskRejectedException exception) {
+            ingestionStore.saveFailure(repositoryId, "The server is busy ingesting other repositories. Please try again shortly.");
+            throw new RepositoryStateException("The server is busy ingesting other repositories. Please try again shortly.");
+        }
+        return RepositoryResponse.from(repositoryService.getOwnedRepository(repositoryId, userEmail));
     }
 
     // ------------------------------------------------------------------

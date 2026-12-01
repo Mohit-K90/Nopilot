@@ -41,6 +41,10 @@ export function RepoProvider({ id, autostart, children }: { id: string; autostar
   const alive = useRef(true);
   const repoRef = useRef<Repository | null>(null);
   repoRef.current = repo;
+  // Set when the backend accepted a job and continues in the background (HTTP 202 / status INGESTING):
+  // the outcome is then logged once, when polling sees the job finish.
+  const pendingGithub = useRef(false);
+  const pendingAi = useRef(false);
   const elapsed = useElapsed(busy !== null);
 
   useEffect(() => {
@@ -97,10 +101,12 @@ export function RepoProvider({ id, autostart, children }: { id: string; autostar
         const updated = await ingestRepository(id);
         dropCachedContents(id);
         if (alive.current) setRepo(updated);
-        log('fetched', `${updated.fileCount ?? 0} files stored`);
+        if (updated.status === 'INGESTING') pendingGithub.current = true;
+        else log('fetched', `${updated.fileCount ?? 0} files stored`);
       } else {
         const result = await ingestForAi(id);
-        log('indexed', `${result.fileCount} files, ${result.chunkCount} chunks`);
+        if (result.status === 'INGESTING') pendingAi.current = true;
+        else log('indexed', `${result.fileCount ?? 0} files, ${result.chunkCount ?? 0} chunks`);
       }
     } catch (e) {
       log(kind === 'github' ? 'fetch_failed' : 'index_failed', message(e));
@@ -110,6 +116,22 @@ export function RepoProvider({ id, autostart, children }: { id: string; autostar
       await refresh();
     }
   }, [id, refresh, log]);
+
+  // Background jobs: record the outcome once the polled status leaves INGESTING.
+  useEffect(() => {
+    if (pendingGithub.current && repo && repo.status !== 'INGESTING' && repo.status !== 'PENDING') {
+      pendingGithub.current = false;
+      if (repo.status === 'READY') log('fetched', `${repo.fileCount ?? 0} files stored`);
+      else log('fetch_failed', repo.failureReason ?? 'GitHub fetch failed');
+    }
+  }, [repo, log]);
+  useEffect(() => {
+    if (pendingAi.current && ai && ai.status !== 'INGESTING') {
+      pendingAi.current = false;
+      if (ai.status === 'READY') log('indexed', `${ai.file_count} files, ${ai.chunk_count} chunks`);
+      else log('index_failed', ai.failure_reason ?? 'AI indexing failed');
+    }
+  }, [ai, log]);
 
   const runGithub = useCallback(() => run('github'), [run]);
   const runAi = useCallback(() => run('ai'), [run]);

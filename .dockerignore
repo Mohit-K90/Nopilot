@@ -1,0 +1,17 @@
+.git
+.gitignore
+.idea
+.vscode
+**/target
+**/node_modules
+**/dist
+**/*.iml
+**/.mvn/wrapper/maven-wrapper.jar
+*.zip
+*.rar
+.env
+.env.*
+!.env.example
+docker-compose.yml
+DEPLOY.md
+README.md

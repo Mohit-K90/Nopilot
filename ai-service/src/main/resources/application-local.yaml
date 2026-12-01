@@ -1,0 +1,21 @@
+# Profile "local": fully local AI. Chat AND embeddings both run in Ollama on your machine.
+#   SPRING_PROFILES_ACTIVE=local   (IDE run configuration or environment variable)
+spring:
+  ai:
+    model:
+      chat: ollama
+    ollama:
+      chat:
+        options:
+          model: ${OLLAMA_CHAT_MODEL:qwen2.5:3b}
+          temperature: 0.1
+          # Ollama's default context window is small (2048-4096 tokens). The system prompt + code context +
+          # question + answer must FIT, otherwise Ollama silently drops the START of the prompt.
+          num-ctx: 8192
+          num-predict: 900
+    openai:
+      # unused in this profile; a placeholder lets the (disabled) OpenAI autoconfiguration load
+      api-key: ${GROQ_API_KEY:unused-in-local-profile}
+logging:
+  level:
+    com.nopilot.aiservice: DEBUG

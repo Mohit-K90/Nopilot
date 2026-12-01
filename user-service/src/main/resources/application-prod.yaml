@@ -1,0 +1,10 @@
+# Profile "prod" (used by the container): no SQL echo, quieter logs.
+spring:
+  jpa:
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+logging:
+  level:
+    root: INFO

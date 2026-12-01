@@ -4,13 +4,20 @@ import com.nopilot.aiservice.client.RepositoryClient;
 import com.nopilot.aiservice.config.AiProperties;
 import com.nopilot.aiservice.model.*;
 import com.nopilot.aiservice.util.LanguageDetector;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
 
 @Service
 public class AiOrchestrationService {
+    private static final Logger log = LoggerFactory.getLogger(AiOrchestrationService.class);
+
     private final RepositoryClient repositoryClient;
     private final ChatClient chatClient;
     private final AiIndexStore indexStore;
@@ -22,6 +29,7 @@ public class AiOrchestrationService {
     private final FactsExtractor factsExtractor;
     private final RetrievalService retrieval;
     private final AiProperties properties;
+    private final TaskExecutor ingestExecutor;
 
     public AiOrchestrationService(
             RepositoryClient repositoryClient,
@@ -34,7 +42,8 @@ public class AiOrchestrationService {
             RequestPolicy policy,
             FactsExtractor factsExtractor,
             RetrievalService retrieval,
-            AiProperties properties) {
+            AiProperties properties,
+            @Qualifier("ingestExecutor") TaskExecutor ingestExecutor) {
         this.repositoryClient = repositoryClient;
         this.chatClient = chatClientBuilder.build();
         this.indexStore = indexStore;
@@ -46,16 +55,43 @@ public class AiOrchestrationService {
         this.factsExtractor = factsExtractor;
         this.retrieval = retrieval;
         this.properties = properties;
+        this.ingestExecutor = ingestExecutor;
     }
 
+    /**
+     * Synchronous by default (returns when indexing is done). With nopilot.ai.ingestion.async=true it returns
+     * immediately with status INGESTING and indexes in the background; clients poll GET .../status.
+     */
     public Map<String, Object> ingest(UUID id, String email, String token) {
         Map<String, Object> repository = repositoryClient.getRepository(id, token);
         if (!"READY".equals(String.valueOf(repository.get("status")))) {
             throw new IllegalStateException("Repository Service must finish GitHub ingestion first (current status: "
                     + repository.get("status") + ")");
         }
-
+        if (indexStore.isIngesting(id, email)) {
+            throw new IllegalStateException("Indexing is already in progress for this repository");
+        }
         indexStore.begin(id, email);
+        if (!properties.getIngestion().isAsync()) {
+            return performIngestion(id, email, token);
+        }
+        try {
+            ingestExecutor.execute(() -> {
+                try {
+                    performIngestion(id, email, token);
+                } catch (RuntimeException ex) {
+                    // performIngestion already recorded FAILED with the reason; just leave a log line.
+                    log.warn("Background indexing of {} failed: {}", id, ex.getMessage());
+                }
+            });
+        } catch (TaskRejectedException ex) {
+            indexStore.fail(id, email, "The server is busy indexing other repositories. Please try again shortly.");
+            throw new IllegalStateException("The server is busy indexing other repositories. Please try again shortly.");
+        }
+        return Map.of("repositoryId", id, "status", "INGESTING", "accepted", true);
+    }
+
+    private Map<String, Object> performIngestion(UUID id, String email, String token) {
         int acceptedFiles = 0;
         int totalChunks = 0;
         try {
