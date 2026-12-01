@@ -1,113 +1,366 @@
----
-title: NoPilot
-emoji: 🧭
-colorFrom: green
-colorTo: gray
-sdk: docker
-app_port: 7860
-pinned: false
-short_description: Understand any GitHub codebase with RAG. Explains, never writes.
----
 
 # NoPilot
 
 **Understand with AI. Engineer without it.**
 
-NoPilot helps developers understand unfamiliar GitHub repositories. Connect a repo, let NoPilot fetch and index it, then ask
-questions in plain language. Answers come from the actual code, cite the files and line ranges they used, and
-requests to *write or change* code are declined: it is an understanding tool, not a code generator.
+NoPilot helps developers understand unfamiliar GitHub repositories. Connect a repository, let NoPilot fetch and index its contents, and then ask questions in plain language.
 
-## Live demo
+Answers are grounded in the actual source code, with citations to the files and line ranges used to generate them. Requests to write, modify, or generate code are explicitly declined.
 
-> **Live URL:** `https://<your-hf-username>-<space-name>.hf.space` (add it here after deploying: see [DEPLOY.md](DEPLOY.md))
-> **Demo login:** create it with `scripts/seed-demo.sh` and publish the credentials here if you want visitors to skip registration.
+**NoPilot is an understanding tool, not a code generator.**
 
-The public demo runs on free tiers only, so expect: a ~1-3 minute cold start, daily question limits, small repositories only, and
-user-created data that resets when the container restarts (a pre-indexed demo repository is restored on every start).
+---
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    U["Browser<br/>React 19 + TypeScript"] -->|"/api/*  (same origin)"| N["nginx :7860<br/>static files, rate limits"]
+    U["Browser<br/>React 19 + TypeScript"] -->|"/api/* (same origin)"| N["nginx :7860<br/>Static files, rate limits"]
+
     N -->|"/api/auth, /api/users"| US["user-service :8081<br/>JWT, accounts"]
     N -->|"/api/repositories"| RS["repository-service :8082<br/>GitHub fetch + filter"]
-    N -->|"/api/ai"| AI["ai-service :8083<br/>chunk, embed, retrieve, answer"]
+    N -->|"/api/ai"| AI["ai-service :8083<br/>Chunk, embed, retrieve, answer"]
+
     RS -->|"REST API (443)"| GH[("GitHub")]
-    AI -->|"source files, caller's JWT"| RS
-    AI -->|"embeddings"| OL["Ollama (CPU)<br/>nomic-embed-text, 768-dim"]
-    AI -->|"chat completions"| GQ[("Groq free API<br/>OpenAI-compatible")]
+    AI -->|"Source files, caller's JWT"| RS
+
+    AI -->|"Embeddings"| OL["Ollama (CPU)<br/>nomic-embed-text<br/>768 dimensions"]
+    AI -->|"Chat completions"| GQ[("Groq API<br/>OpenAI-compatible")]
+
     US --> PG[("PostgreSQL 16 + pgvector")]
     RS --> PG
     AI --> PG
 ```
 
-One container, several processes (supervisord): nginx, three Spring Boot services, PostgreSQL with pgvector, and Ollama (embeddings
-only). Chat completions use Groq's free OpenAI-compatible API in the default profile; the `local` profile runs chat in Ollama too, so
-the whole project still works with **no external service at all**.
+### Deployment architecture
 
-## Run locally
+NoPilot runs in a single container with multiple processes managed by Supervisor:
 
-### Option A: the production image with Docker (needs a free Groq key)
+- **nginx:** Serves the frontend and handles API routing and rate limiting.
+- **user-service:** Handles authentication, JWT generation, and accounts.
+- **repository-service:** Fetches, filters, and manages GitHub repositories.
+- **ai-service:** Handles chunking, embeddings, retrieval, and AI-powered answers.
+- **PostgreSQL + pgvector:** Stores application data, repository metadata, and vector embeddings.
+- **Ollama:** Runs local embedding models.
+
+### AI providers
+
+NoPilot supports two configurations:
+
+| Configuration | Embeddings | Chat completions |
+|---|---|---|
+| Default | Local Ollama | Groq API |
+| Local | Local Ollama | Local Ollama |
+
+The default configuration uses Groq's free OpenAI-compatible API for chat completions.
+
+The local profile runs both embedding and chat models through Ollama, allowing the application to operate without an external AI API.
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+For Docker deployment:
+
+- Docker
+- Docker Compose
+- A Groq API key (default profile)
+
+For local development:
+
+- Java (compatible with the project's Spring Boot version)
+- Maven
+- Node.js and npm
+- PostgreSQL 16 with pgvector
+- Ollama
+
+### Option A: Run using Docker
+
+The production Docker image runs the complete application.
+
+**1. Clone the repository**
 
 ```bash
-cp .env.example .env          # set JWT_SECRET (openssl rand -base64 32) and GROQ_API_KEY
-docker compose up --build     # first build pulls the embedding model; takes a while
-# open http://localhost:7860
-./scripts/seed-demo.sh        # optional: DEMO_EMAIL=... DEMO_PASSWORD=... creates a demo account + indexed repo
+git clone <your-repository-url>
+cd nopilot
 ```
 
-### Option B: everything local, no API key (Ollama only)
+**2. Configure environment variables**
 
 ```bash
-ollama pull qwen2.5:3b && ollama pull nomic-embed-text      # ~2 GB, runs on a 4 GB GPU / 16 GB RAM laptop
-# PostgreSQL with pgvector on localhost; create nopilot_users, nopilot_repositories, nopilot_ai (CREATE EXTENSION vector in the last)
-export JWT_SECRET=$(openssl rand -base64 32) DB_PASSWORD=...
-(cd user-service && ./mvnw spring-boot:run) &
-(cd repository-service && ./mvnw spring-boot:run) &
-(cd ai-service && SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run) &
-(cd frontend && npm install && npm run dev)                 # http://localhost:5173, API proxied by Vite
+cp .env.example .env
 ```
 
-### Tests
+Set the required values in `.env`:
+
+- `JWT_SECRET` — Generate using `openssl rand -base64 32`.
+- `GROQ_API_KEY` — Your Groq API key.
+
+**3. Build and start the application**
 
 ```bash
-(cd user-service && ./mvnw test) ; (cd repository-service && ./mvnw test) ; (cd ai-service && ./mvnw test)
-(cd frontend && npm run typecheck && npm run build)
+docker compose up --build
 ```
-`@SpringBootTest` context tests need PostgreSQL and are opt-in: `NOPILOT_INTEGRATION_TESTS=true ./mvnw test`.
 
-## Engineering highlights
+**4. Open NoPilot**
 
-* **Hybrid retrieval with rank fusion.** Vector similarity, file/class-name matching and keyword matching are merged with
-  Reciprocal Rank Fusion. Plain vector search is poor at "where does it start?" or "what does `AuthController` do?".
-* **Query planning without an LLM call.** Intent (overview / entry point / general), identifier extraction and follow-up
-  detection run as plain code, so they cost no tokens.
-* **Repo map.** Overview questions get a compact layout summary (languages, busiest folders) built from the index.
-* **Answer post-processing.** Citations to context that was never sent are removed; each source is flagged as cited or not, and the UI
-  links every source to the exact file and line range.
-* **Token and cost discipline.** Capped context (chunks per file, character budget), low temperature, bounded output, no history
-  replay (only the previous *question* helps follow-ups), and requests to write code are refused before any model call.
-* **Safe by default.** Shared-secret JWT, repository ownership re-checked in every service, other users' repositories return 404,
-  AI answers are scoped by repository AND owner, model output is rendered without raw HTML.
-* **Production behaviour.** Background ingestion with pollable status and crash recovery (jobs never stay `INGESTING`), per-user
-  daily quotas, nginx rate limits, Spring profiles (`local`, `prod`).
-* **Tests.** Unit tests for chunking, filtering, retrieval planning, rank fusion, post-processing, quotas and repository isolation;
-  browser tests of the UI flows, in both synchronous and background-ingestion modes.
+Visit:
+
+```text
+http://localhost:7860
+```
+
+**5. (Optional) Seed demo data**
+
+```bash
+./scripts/seed-demo.sh
+```
+
+The demo seed script uses the following environment variables:
+
+- `DEMO_EMAIL`
+- `DEMO_PASSWORD`
+
+---
+
+### Option B: Run entirely locally (Ollama)
+
+This configuration does not require an external AI API key.
+
+**1. Install the required Ollama models**
+
+```bash
+ollama pull qwen2.5:3b
+ollama pull nomic-embed-text
+```
+
+**2. Set up PostgreSQL**
+
+Create the following databases:
+
+```sql
+CREATE DATABASE nopilot_users;
+CREATE DATABASE nopilot_repositories;
+CREATE DATABASE nopilot_ai;
+```
+
+Enable the pgvector extension in the AI database:
+
+```sql
+CREATE EXTENSION vector;
+```
+
+**3. Configure environment variables**
+
+```bash
+export JWT_SECRET=$(openssl rand -base64 32)
+export DB_PASSWORD=your_database_password
+```
+
+Configure the remaining database and application variables as required by `.env.example`.
+
+**4. Start the backend services**
+
+Run each service in a separate terminal:
+
+User service:
+
+```bash
+cd user-service
+./mvnw spring-boot:run
+```
+
+Repository service:
+
+```bash
+cd repository-service
+./mvnw spring-boot:run
+```
+
+AI service:
+
+```bash
+cd ai-service
+SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
+```
+
+**5. Start the frontend**
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend will be available at:
+
+```text
+http://localhost:5173
+```
+
+API requests are proxied through Vite during local development.
+
+---
+
+## Engineering Highlights
+
+### 1. Hybrid Retrieval with Reciprocal Rank Fusion
+
+Pure vector similarity is not always sufficient for code-related questions.
+
+For example:
+
+- Where does the application start?
+- What does `AuthController` do?
+- Where is authentication handled?
+
+NoPilot combines multiple retrieval strategies:
+
+- Vector similarity search.
+- File and class-name matching.
+- Keyword matching.
+
+The results are merged using **Reciprocal Rank Fusion (RRF)** to improve retrieval relevance.
+
+### 2. Query Planning Without LLM Calls
+
+Before retrieving relevant code, NoPilot performs lightweight query analysis using conventional application logic.
+
+This includes:
+
+- Intent classification (overview, entry point, general).
+- Identifier extraction.
+- Follow-up question detection.
+
+These operations run without an LLM call, reducing token consumption and unnecessary inference costs.
+
+### 3. Repository Map
+
+For repository overview questions, NoPilot generates a compact structural summary from the indexed repository.
+
+The summary includes:
+
+- Programming languages.
+- Repository structure.
+- Busiest directories.
+
+This provides architectural context before retrieving individual code chunks.
+
+### 4. Citation-Aware Answer Post-Processing
+
+AI-generated answers are processed before being returned to the frontend.
+
+The post-processing pipeline:
+
+- Removes citations to context that was never provided to the model.
+- Tracks whether each retrieved source was actually cited.
+- Preserves source file paths and line ranges.
+- Allows the frontend to link directly to the relevant source code.
+
+This makes answers easier to verify against the original repository.
+
+### 5. Token and Cost Optimization
+
+NoPilot uses several techniques to keep inference costs under control:
+
+- Capped retrieval context.
+- Maximum chunks per file.
+- Character-budget limits.
+- Low-temperature generation.
+- Bounded output length.
+- No full conversation history replay.
+- Only the previous question is used to provide follow-up context.
+- Code-writing requests are rejected before any model call.
+
+### 6. Security by Default
+
+Security is enforced across service boundaries.
+
+- Shared-secret JWT authentication.
+- Repository ownership is re-checked by every service.
+- Requests for another user's repositories return HTTP 404.
+- AI retrieval is scoped by both repository ID and owner.
+- Model-generated content is rendered without raw HTML.
+
+### 7. Production-Oriented Behaviour
+
+NoPilot includes infrastructure and operational safeguards:
+
+- Background repository ingestion.
+- Pollable ingestion status.
+- Crash recovery for ingestion jobs.
+- Jobs do not remain stuck in `INGESTING` after failures.
+- Per-user daily usage quotas.
+- nginx rate limiting.
+- Separate Spring profiles for local and production environments.
+
+### 8. Testing
+
+The project includes unit, integration, and browser-level tests.
+
+Unit tests cover:
+
+- Code chunking.
+- Repository file filtering.
+- Retrieval planning.
+- Reciprocal Rank Fusion.
+- Answer post-processing.
+- Usage quotas.
+- Repository ownership and isolation.
+
+Browser tests cover frontend workflows in both synchronous and background-ingestion modes.
+
+---
 
 ## Configuration
 
-All settings are environment variables: see [.env.example](.env.example). Nothing secret is committed.
+All application settings are managed through environment variables.
+
+Refer to `.env.example` for the complete configuration.
 
 | Variable | Purpose |
 |---|---|
-| `JWT_SECRET` | Base64 secret shared by all services (required) |
-| `GROQ_API_KEY`, `GROQ_MODEL` | Chat provider (required unless `SPRING_PROFILES_ACTIVE=local`) |
-| `GITHUB_TOKEN` | Optional, raises the GitHub API limit |
-| `DB_MODE` | `embedded` (default) or `external` (then `USER_DB_URL`, `REPO_DB_URL`, `AI_DB_URL`, `DB_USERNAME`, `DB_PASSWORD`) |
-| `INGEST_*`, `AI_DAILY_*` | Ingestion size limits and per-user daily caps |
+| `JWT_SECRET` | Base64-encoded shared secret used by all services (required). |
+| `GROQ_API_KEY` | Groq API key for chat completions. |
+| `GROQ_MODEL` | Chat model used by the Groq provider. |
+| `GITHUB_TOKEN` | Optional GitHub token to increase API rate limits. |
+| `DB_MODE` | Database configuration mode (`embedded` by default or `external`). |
+| `USER_DB_URL` | User service JDBC connection URL. |
+| `REPO_DB_URL` | Repository service JDBC connection URL. |
+| `AI_DB_URL` | AI service JDBC connection URL. |
+| `DB_USERNAME` | PostgreSQL username. |
+| `DB_PASSWORD` | PostgreSQL password. |
+| `INGEST_*` | Repository ingestion size and resource limits. |
+| `AI_DAILY_*` | Per-user daily AI usage limits. |
 
-## Known limits
+**Note:** `GROQ_API_KEY` and `GROQ_MODEL` are required for the default configuration but are not required when running with `SPRING_PROFILES_ACTIVE=local`.
 
-Public repositories only; ingestion is limited by size (defaults suit free tiers); the AI Service has no endpoint to delete an
-index yet; answer quality depends on the model behind the API key.
+---
+
+## Known Limitations
+
+- Only public GitHub repositories are supported.
+- Repository ingestion is subject to configured size limits.
+- The AI service does not yet expose an endpoint for deleting an indexed repository.
+- Answer quality depends on the selected chat model and the quality of the retrieved context.
+
+---
+
+## Tech Stack
+
+| Category | Technologies |
+|---|---|
+| Frontend | React 19, TypeScript |
+| Backend | Java, Spring Boot |
+| Database | PostgreSQL 16, pgvector |
+| Embeddings | Ollama, nomic-embed-text |
+| Chat Completion | Groq API, Ollama |
+| Retrieval | Vector similarity, keyword matching, Reciprocal Rank Fusion |
+| Infrastructure | Docker, Docker Compose, nginx, Supervisor |
+| Testing | JUnit, Spring Boot Test, frontend browser tests |
+
+---
+
+**NoPilot — Understand the codebase before you change it.**
