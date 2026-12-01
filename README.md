@@ -3,14 +3,7 @@
 
 **Understand with AI. Engineer without it.**
 
-<div align="center">
-  <a href="https://www.youtube.com/watch?v=jZyWzNCkJ20">
-    <img src="https://img.youtube.com/vi/jZyWzNCkJ20/maxresdefault.jpg"
-         alt="NoPilot Demo Video"
-         width="800">
-  </a>
-  <p><i>▶ Watch the NoPilot Demo</i></p>
-</div>
+YOUR-VIDEO-URL
 
 NoPilot helps developers understand unfamiliar GitHub repositories. Connect a repository, let NoPilot fetch and index its contents, and then ask questions in plain language.
 
